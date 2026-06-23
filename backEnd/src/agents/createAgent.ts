@@ -9,6 +9,9 @@ export const createAgent = async (
   channel_type: string,
   channel_id: string
 ): Promise<Agent> => {
+  if (!serverClient) {
+    throw new Error("Stream Chat serverClient is not initialized. Please configure STREAM_API_KEY and STREAM_API_SECRET.");
+  }
   const token = serverClient.createToken(user_id);
   const chatClient = new StreamChat(apiKey, undefined, {
     allowServerSideConnect: true,
