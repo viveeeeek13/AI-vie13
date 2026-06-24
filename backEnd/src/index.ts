@@ -1,5 +1,4 @@
 import express from "express";
-import { Request, Response } from "express";
 import cors from "cors";
 import "dotenv/config";
 import multer from "multer";
@@ -371,23 +370,29 @@ Provide a professional, direct, and helpful response. Use markdown where helpful
 });
 
 // File Upload Endpoint
-app.post("/api/files/upload",upload.single("file") as express.RequestHandler,(req: Request, res: Response) => {
-  if (!req.file) {
-    return res.status(400).json({ error: "No file uploaded. Make sure key is 'file'." });
-  }
+app.post(
+  "/api/files/upload",
+  upload.single("file") as any,
+  (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({
+        error: "No file uploaded. Make sure key is 'file'."
+      });
+    }
 
-  res.json({
-    success: true,
-    message: "File uploaded successfully",
-    file: {
-      originalName: req.file.originalname,
-      filename: req.file.filename,
-      size: req.file.size,
-      mimetype: req.file.mimetype,
-      path: req.file.path,
-    },
-  });
-});
+    res.json({
+      success: true,
+      message: "File uploaded successfully",
+      file: {
+        originalName: req.file.originalname,
+        filename: req.file.filename,
+        size: req.file.size,
+        mimetype: req.file.mimetype,
+        path: req.file.path,
+      },
+    });
+  }
+);
 
 // Handle server shutdown to cleanup agents
 const cleanup = async () => {
