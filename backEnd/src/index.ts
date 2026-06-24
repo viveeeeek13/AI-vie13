@@ -1,4 +1,5 @@
 import express from "express";
+import { Request, Response } from "express";
 import cors from "cors";
 import "dotenv/config";
 import multer from "multer";
@@ -370,7 +371,7 @@ Provide a professional, direct, and helpful response. Use markdown where helpful
 });
 
 // File Upload Endpoint
-app.post("/api/files/upload", upload.single("file"), (req, res) => {
+app.post("/api/files/upload",upload.single("file") as express.RequestHandler,(req: Request, res: Response) => {
   if (!req.file) {
     return res.status(400).json({ error: "No file uploaded. Make sure key is 'file'." });
   }
