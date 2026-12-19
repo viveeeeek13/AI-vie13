@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "install-all": "npm install --prefix backEnd && npm install --prefix frontend",
-    "dev": "npm run dev --prefix backEnd & npm run dev --prefix frontend"
+    "dev": "npm run dev --prefix backEnd & npm run dev --prefix frontend",
+    "test": "npm run build --prefix backEnd && node --test tests/*.test.mjs"
   }
 }

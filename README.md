@@ -1,93 +1,35 @@
-# AI-Vie13 Writing Assistant & API Tester
+# AI-Vie13 | Research chat
 
-This repository contains a full-stack development environment for the **AI Writing Assistant** and an interactive, Postman-like **API Testing Dashboard**.
+A React and Express workspace for local document search and optional streamed AI answers. The example uses notes from ShiftLab Advanced.
 
-## Project Architecture
+## Run locally
 
-The project consists of two main folders:
-1. **`backEnd/`**: A Node.js + Express + TypeScript service that manages Stream Chat agents, generates user auth tokens, processes multipart file uploads, and streams direct completions from OpenAI via Server-Sent Events (SSE).
-2. **`frontend/`**: A React + Vite SPA built from scratch using premium vanilla CSS styles, dynamic API discovery (inspects backend schemas on load), and raw stream chunk-by-chunk reader integrations.
+Use Node 22.13+ and npm. From the project root run
 
----
-
-## Prerequisites
-
-- **Node.js**: Version 20.0.0 or higher
-- **NPM**: Version 10.0.0 or higher
-
----
-
-## Setup & Configuration
-
-### 1. Environment Variables
-
-Create a `.env` file in the `backEnd/` folder. You can use `backEnd/.env.example` as a template:
-
-```env
-# Stream Chat API Credentials
-STREAM_API_KEY=your_stream_api_key
-STREAM_API_SECRET=your_stream_api_secret
-
-# OpenAI API Key for AI Agents & SSE direct chat stream
-OPENAI_API_KEY=your_openai_api_key
-
-# Tavily API Key for Agent Web Search functionality
-TAVILY_API_KEY=your_tavily_api_key
+```sh
+npm ci --prefix frontend
+npm ci --prefix backEnd
+npm run dev
 ```
 
-*Note: The server will boot and let you test configuration status or file uploads even if keys are missing (it logs warnings instead of crashing).*
+Open the URL printed by Vite. Local search works independently of the backend. Attach a UTF-8 .txt or .md file up to 500 KB, or select a suggested question and press Enter. Expand each result to check the source passage. Shift+Enter inserts a newline. Export Markdown to keep a copy before closing the tab.
 
-### 2. Frontend Configuration
+## Optional provider setup
 
-Create a `.env` file in the `frontend/` folder. It defaults to the local backend port:
+Copy backEnd/.env.example to backEnd/.env and set one or more API keys. Never put provider keys into a VITE_ variable. Override the model name if the default isn't available to your account. Restart the backend and refresh the server indicator. Select the provider explicitly. Remove the example file for unrestricted chat. For separate hosting, configure VITE_API_URL on the frontend with the HTTPS backend origin.
 
-```env
-VITE_API_URL=http://localhost:3000
+Local search uses BM25 keyword ranking (k1 1.2, b 0.75) over paragraph chunks. It returns up to three matching passages and never calls an AI provider. The remote mode sends the question, retrieved text and up to five completed turns from the same provider. Attached files require keyword matches. A provider may cite incorrectly. Check the displayed passages. Use New chat when switching sensitive topics. Removing a file does not erase existing messages. Sessions are in memory.
+
+## Checks
+
+```sh
+npm test
+npm run lint --prefix frontend
+npm run build --prefix frontend
 ```
 
----
+The integration test uses a local simulated provider. No paid API calls are needed. GitHub Actions repeats these checks on push and pull requests.
 
-## Installation & Run Instructions
+## Scope
 
-To start developing, follow these steps:
-
-### Phase A: Start the Backend
-
-1. Navigate to the `backEnd` directory:
-   ```bash
-   cd backEnd
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Start the TypeScript compilation watch loop and Nodemon dev server:
-   ```bash
-   npm run dev
-   ```
-The backend server runs at **`http://localhost:3000`**.
-
-### Phase B: Start the Frontend
-
-1. Open a new terminal and navigate to the `frontend` directory:
-   ```bash
-   cd frontend
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Start the Vite development server:
-   ```bash
-   npm run dev
-   ```
-The frontend dashboard will be available at **`http://localhost:5173`**.
-
----
-
-## API Testing Dashboard Features
-
-- **Auto-Discovery**: On boot, the frontend queries `/api/endpoints` to dynamically build its sidebar categories, method colors, and request builder schemas.
-- **SSE Stream Terminal**: Streams responses from `/api/chat/stream` using a fetch stream reader, updating token-by-token.
-- **Drag-and-Drop File Uploads**: Allows picking or dragging document/image files to test upload workflows to `/api/files/upload`.
-- **Key-Value Form Builders**: Add, edit, enable, or disable headers and query parameters on the fly.
+This version targets local development. Before public deployment restrict CORS, enforce authentication and rate limits on server-side provider calls, and review the inherited Stream Chat and upload routes. The research interface does not call those routes. LEGACY_README.md, API_DOCUMENTATION.md and TEST_REPORT.md describe the original project.
