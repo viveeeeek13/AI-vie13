@@ -16,3 +16,6 @@ build/
 
 # Coverage
 coverage/
+backEnd/models/
+
+backEnd/uploads/

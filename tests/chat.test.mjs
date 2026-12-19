@@ -45,3 +45,15 @@ test("surfaces provider errors and truncated streams", async () => {
     /interrupted/,
   );
 });
+
+test("stream forwards sources and saved chat IDs before finishing", async () => {
+  const events = [];
+  await stream(
+    new Response(
+      'data: {"sources":[{"page":1}]}\n\ndata: {"chat":"saved"}\n\ndata: [DONE]\n',
+    ),
+    () => {},
+    (d) => events.push(d),
+  );
+  assert.deepEqual(events, [{ sources: [{ page: 1 }] }, { chat: "saved" }]);
+});

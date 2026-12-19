@@ -67,7 +67,7 @@ export function history(turns, provider) {
       { role: "assistant", content: t.answer.slice(0, 4000) },
     ]);
 }
-export async function stream(response, onText) {
+export async function stream(response, onText, onEvent = () => {}) {
   if (!response.ok)
     throw Error(
       (await response.json().catch(() => null))?.error ||
@@ -88,6 +88,7 @@ export async function stream(response, onText) {
         if (payload === "[DONE]") return;
         const data = JSON.parse(payload);
         if (data.error) throw Error(data.error);
+        onEvent(data);
         if (typeof data.text === "string") onText(data.text);
       }
       if (done)

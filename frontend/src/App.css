@@ -1,1 +1,258 @@
-/* Cleared to prevent conflicts with index.css */
+svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.7;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  letter-spacing: -0.8px;
+  font-size: 21px;
+}
+.brand svg {
+  width: 29px;
+  height: 29px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 278px minmax(0, 1fr);
+  height: 100dvh;
+}
+aside {
+  padding: 22px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  background: #e9eee9;
+  border-right: 1px solid #dce3db;
+  height: 100dvh;
+}
+.library {
+  flex: 1;
+  overflow: auto;
+}
+.library p {
+  font-size: 12px;
+  color: #5e716a;
+  margin: 5px 7px 15px;
+}
+.library small {
+  margin: 25px 7px 10px;
+  color: #526963;
+  letter-spacing: 0.1em;
+}
+.library small:first-child {
+  margin-top: 5px;
+}
+.item {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+}
+.item button {
+  border: 0;
+  background: transparent;
+  padding: 8px;
+}
+.item button:first-child,
+.item span,
+.topic {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 14px;
+  min-width: 0;
+}
+.topic {
+  flex: 5;
+}
+.item button:last-child {
+  color: #627872;
+}
+.item:hover,
+.item.active {
+  background: #fff;
+}
+.primary,
+.primary:hover:enabled {
+  background: #096858;
+  color: white;
+  border: 0;
+  justify-content: center;
+  padding: 13px 16px;
+  border-radius: 13px;
+}
+.primary:hover:enabled {
+  background: #155447;
+}
+.add {
+  width: 100%;
+  justify-content: center;
+}
+header {
+  padding: 13px 4%;
+}
+.mobile,
+.shade {
+  display: none;
+}
+.mark svg {
+  width: 30px;
+  height: 30px;
+}
+.choices {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+section button {
+  margin: 0 auto;
+}
+.choices button {
+  margin: 0;
+}
+section h1 {
+  font-size: clamp(33px, 4vw, 51px);
+}
+.column {
+  width: min(760px, 93%);
+}
+.gate {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+}
+.intro {
+  min-height: 100dvh;
+  padding: 8% 10%;
+  background:
+    radial-gradient(ellipse at 0 95%, #337766, transparent 58%), #113f3c;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.intro small,
+.intro em {
+  color: #abebc5;
+}
+.intro small {
+  letter-spacing: 2px;
+}
+.intro h1 {
+  font-size: clamp(42px, 4.6vw, 78px);
+  margin: 24px 0;
+}
+.intro p {
+  font-size: 18px;
+  color: #e3f6ec;
+  max-width: 420px;
+}
+.intro span {
+  font-size: 13px;
+  color: #c9e5db;
+}
+.gate form {
+  width: min(390px, 84%);
+  margin: 34px auto;
+}
+.gate h2 {
+  font: normal 37px Georgia;
+  letter-spacing: -1.2px;
+  margin: 0 0 10px;
+}
+.gate form p {
+  color: #64716e;
+  margin-bottom: 26px;
+}
+.gate label {
+  display: block;
+  font-weight: 500;
+  margin: 15px 0;
+}
+.gate input {
+  width: 100%;
+  margin-top: 7px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #cad3cd;
+  font: 16px system-ui;
+}
+.gate button {
+  width: 100%;
+  margin-top: 17px;
+}
+.plain {
+  border: 0;
+  background: transparent;
+  justify-content: center;
+  color: #096858;
+}
+[role="status"] {
+  font-size: 13px;
+  color: var(--accent);
+  padding: 5px 0;
+}
+article h1 {
+  font: 600 24px system-ui;
+  letter-spacing: -0.5px;
+}
+@media (max-width: 790px) {
+  .gate,
+  .layout {
+    display: block;
+  }
+  .intro {
+    min-height: unset;
+    padding: 22px 8%;
+  }
+  .intro h1 {
+    font-size: 33px;
+    margin: 16px 0 0;
+  }
+  .intro small,
+  .intro p,
+  .intro span {
+    display: none;
+  }
+  .gate h2 {
+    font-size: 30px;
+  }
+  .mobile {
+    display: flex;
+  }
+  aside {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 10;
+    display: none;
+    width: min(310px, 88vw);
+  }
+  aside.open {
+    display: flex;
+  }
+  .shade {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #0005;
+    border: 0;
+    z-index: 8;
+    border-radius: 0;
+  }
+  .choices {
+    flex-wrap: wrap;
+  }
+  header {
+    gap: 9px;
+  }
+  .gate form {
+    margin: 25px auto;
+  }
+}

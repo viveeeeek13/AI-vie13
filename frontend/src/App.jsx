@@ -3,275 +3,514 @@ import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import {
   ArrowUp,
-  ArrowUpRight,
   BookOpen,
   Copy,
   Download,
   FileText,
-  Paperclip,
   Plus,
   RotateCcw,
   Square,
   Waves,
+  Mic,
+  Trash2,
+  LogOut,
+  Menu,
   X,
+  MessageCircle,
+  Upload,
+  ChevronRight,
 } from "lucide-react";
-import { sample, search, history, stream } from "./chat.mjs";
-
-const api = (import.meta.env.VITE_API_URL || "http://localhost:3000").replace(
-  /\/$/,
-  "",
-);
-const LOCAL = "Local search";
-const prompts = [
-  "What did ShiftLab compare?",
-  "How high was Adult accuracy?",
-  "What were the study limitations?",
-];
-const iconProps = { size: 17, strokeWidth: 1.8 };
-
+import { stream, sample } from "./chat.mjs";
+import "./App.css";
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+async function api(path, data, method = data ? "POST" : "GET") {
+  const form = data instanceof FormData;
+  const r = await fetch("/api/" + path, {
+    method,
+    headers: form ? {} : { "Content-Type": "application/json" },
+    body: form ? data : JSON.stringify(data),
+  });
+  if (r.status === 401 && path !== "login" && path !== "home")
+    location.reload();
+  const result = await r.json();
+  if (!r.ok) throw Error(result.error);
+  return result;
+}
+function Brand() {
+  return (
+    <b className="brand">
+      <Waves /> AI-Vie13
+    </b>
+  );
+}
+function Gate({ onLogin }) {
+  const [register, change] = useState(true),
+    [busy, wait] = useState(false),
+    [error, warn] = useState("");
+  async function login(e) {
+    e.preventDefault();
+    wait(true);
+    try {
+      await api(
+        register ? "register" : "login",
+        Object.fromEntries(new FormData(e.target)),
+      );
+      onLogin(await api("home"));
+    } catch (err) {
+      warn(err.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="gate">
+      <div className="intro">
+        <Brand />
+        <div>
+          <small>PERSONAL RESEARCH WORKSPACE</small>
+          <h1>
+            Ask your papers.
+            <br />
+            <em>Check the evidence.</em>
+          </h1>
+          <p>
+            Search PDFs by meaning, ask follow-up questions and trace answers
+            back to the page.
+          </p>
+        </div>
+        <span>
+          Local Gemma 3 &nbsp; / &nbsp; MiniLM &nbsp; / &nbsp; pgvector
+        </span>
+      </div>
+      <form onSubmit={login}>
+        <h2>{register ? "Create your workspace" : "Welcome back"}</h2>
+        <p>Your documents and conversations are saved on this computer.</p>
+        <label>
+          Email
+          <input
+            name="email"
+            type="email"
+            autoComplete="email"
+            required
+            placeholder="you@example.com"
+          />
+        </label>
+        <label>
+          Password
+          <input
+            name="password"
+            type="password"
+            autoComplete={register ? "new-password" : "current-password"}
+            minLength="10"
+            maxLength="128"
+            required
+            placeholder="10 or more characters"
+          />
+        </label>
+        <div role="alert">{error}</div>
+        <button className="primary" disabled={busy}>
+          {busy ? "Please wait…" : register ? "Create account" : "Sign in"}
+          <ChevronRight />
+        </button>
+        <button
+          className="plain"
+          type="button"
+          onClick={() => {
+            change(!register);
+            warn("");
+          }}
+        >
+          {register ? "Already registered? Sign in" : "Create an account"}
+        </button>
+      </form>
+    </div>
+  );
+}
 export default function App() {
-  const [providers, setProviders] = useState([]);
-  const [status, setStatus] = useState("Checking server");
-  const [provider, setProvider] = useState(LOCAL);
-  const [doc, setDoc] = useState(sample);
-  const [turns, setTurns] = useState([]);
-  const [question, setQuestion] = useState("");
-  const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [reset, setReset] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  const controller = useRef(null),
-    end = useRef(null),
-    file = useRef(null);
+  const [home, setHome] = useState(),
+    [fail, setFail] = useState("");
   useEffect(() => {
-    const abort = new AbortController();
-    fetch(api + "/", {
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(45000)]),
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        const available = ["Groq", "Gemini", "OpenAI"].filter(
-          (k) =>
-            d[
-              k === "OpenAI"
-                ? "openAIConfigured"
-                : k.toLowerCase() + "Configured"
-            ],
-        );
-        setProviders(available);
-        setProvider((old) => (available.includes(old) ? old : LOCAL));
-        setStatus(
-          available.length
-            ? available.length + " providers available"
-            : "Local only · no keys",
-        );
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) setStatus("Server offline");
+    api("home")
+      .then(setHome)
+      .catch((e) => {
+        if (e.message === "Sign in to continue.") setHome(null);
+        else setFail("Could not connect. Restart the workspace and refresh.");
       });
-    return () => abort.abort();
-  }, [refresh]);
+  }, []);
+  if (home === undefined)
+    return <section>{fail || "Opening workspace…"}</section>;
+  return home ? (
+    <Workspace home={home} setHome={setHome} />
+  ) : (
+    <Gate onLogin={setHome} />
+  );
+}
+function Workspace({ home, setHome }) {
+  const [doc, setDoc] = useState(""),
+    [chat, setChat] = useState(""),
+    [turns, setTurns] = useState([]),
+    [question, setQ] = useState(""),
+    [mode, setMode] = useState("Gemma");
+  const [busy, setBusy] = useState(""),
+    [notice, warn] = useState(""),
+    [drawer, show] = useState(false),
+    [listening, listen] = useState(false);
+  const abort = useRef(),
+    upload = useRef(),
+    end = useRef(),
+    voice = useRef();
+  const selected = home.docs.find((d) => d.id === doc);
+  const locked = !!busy || listening;
+  const refresh = async () => setHome(await api("home"));
   useEffect(() => {
     end.current?.scrollIntoView({ block: "nearest" });
   }, [turns]);
-  function start() {
-    setTurns([]);
-    setQuestion("");
-    setDoc(null);
-    setNotice("");
-    setReset(false);
-  }
-  async function attach(e) {
-    const f = e.target.files[0];
-    e.target.value = "";
-    if (!f) return;
-    if (!/\.(md|txt)$/i.test(f.name) || f.size > 512000)
-      return setNotice("Choose a .txt or .md file up to 500 KB.");
+  useEffect(() => () => voice.current?.abort(), []);
+  async function run(label, fn) {
+    if (locked) return;
+    setBusy(label);
+    warn("");
     try {
-      const text = await f.text();
-      if (!text.trim()) throw Error();
-      setDoc({ name: f.name, text });
-      setNotice("");
-      setProvider(LOCAL);
-    } catch {
-      setNotice("Could not read this file. Choose a nonempty text document.");
+      await fn();
+    } catch (e) {
+      warn(e.message);
+    } finally {
+      setBusy("");
     }
   }
-  async function send(value, base = turns) {
-    const q = value.trim();
-    if (!q || controller.current) return;
-    if (provider === LOCAL && !doc)
-      return setNotice("Attach notes or load the example first.");
-    const refs = search(doc, q);
-    const turn = {
-      question: q,
-      answer: "",
-      refs,
-      name: doc?.name,
-      provider,
-      complete: false,
-    };
-    const update = (patch) => setTurns([...base, { ...turn, ...patch }]);
-    setQuestion("");
-    setNotice("");
-    setReset(false);
-    if (doc && !refs.length)
-      return update({
-        answer:
-          "No matching passages. Try a keyword that appears in the document.",
-      });
-    if (provider === LOCAL) return update({ answer: "", complete: true });
-    const abort = new AbortController();
-    controller.current = abort;
-    setPending(true);
-    update({});
-    let answer = "";
+  function reset(id = "") {
+    setDoc(id);
+    setTurns([]);
+    setQ("");
+    setChat("");
+    show(false);
+    warn("");
+  }
+  function attach(file) {
+    if (!file) return;
+    run("Indexing document…", async () => {
+      const form = new FormData();
+      form.append("file", file);
+      const indexed = await api("docs", form);
+      await refresh();
+      reset(indexed.id);
+      warn(
+        "Indexed " +
+          indexed.pages +
+          " page(s) in " +
+          indexed.count +
+          " passages.",
+      );
+    });
+  }
+  function open(id) {
+    run("Opening chat…", async () => {
+      const saved = await api("chats/" + id);
+      const last = saved.at(-1);
+      reset(home.docs.find((d) => d.id === last.sources[0]?.doc)?.id || "");
+      setChat(id);
+      setTurns(saved);
+      setMode(
+        home.providers.includes(last.provider) || last.provider === "Search"
+          ? last.provider
+          : "Gemma",
+      );
+    });
+  }
+  function remove(type, id) {
+    if (
+      !confirm(
+        type === "docs"
+          ? "Delete this document and its vectors? Saved chat excerpts remain until you delete those chats."
+          : "Delete this conversation permanently?",
+      )
+    )
+      return;
+    run("Deleting…", async () => {
+      await api(type + "/" + id, undefined, "DELETE");
+      if (id === chat || id === doc) reset();
+      await refresh();
+    });
+  }
+  async function send(text) {
+    const q = text.trim();
+    if (!q || locked) return;
+    if (mode === "Search" && !doc)
+      return warn("Choose a document before searching.");
+    const ctl = new AbortController();
+    abort.current = ctl;
+    const base = turns.filter((t) => !t.error);
+    let answer = "",
+      sources = [],
+      id;
+    const update = (error) =>
+      setTurns([
+        ...base,
+        { question: q, provider: mode, answer, sources, error },
+      ]);
+    setBusy("Generating…");
+    warn("");
+    setQ("");
+    update();
     try {
-      const res = await fetch(api + "/api/chat/stream", {
+      const res = await fetch("/api/ask", {
         method: "POST",
-        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(90000)]),
+        signal: ctl.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: q,
-          provider,
-          history: history(base, provider),
-          sources: refs.map((r) => r.text),
-        }),
+        body: JSON.stringify({ chat, doc, question: q, provider: mode }),
       });
-      await stream(res, (t) => {
-        answer += t;
-        update({ answer });
-      });
-      if (!answer) throw Error("No text returned. Try again.");
-      update({ answer, complete: true });
+      if (res.status === 401) return location.reload();
+      await stream(
+        res,
+        (s) => {
+          answer += s;
+          update();
+        },
+        (e) => {
+          if (e.sources) {
+            sources = e.sources;
+            update();
+          }
+          if (e.chat) id = e.chat;
+        },
+      );
+      if (!id) throw Error("Chat was not saved.");
+      setChat(id);
+      await refresh().catch(() => warn("Refresh to update the sidebar."));
     } catch (e) {
-      update({ answer, error: abort.signal.aborted ? "Stopped." : e.message });
+      update(ctl.signal.aborted ? "Stopped." : e.message);
     } finally {
-      controller.current = null;
-      setPending(false);
+      abort.current = null;
+      setBusy("");
+    }
+  }
+  function dictate() {
+    if (listening) return voice.current?.stop();
+    if (!Speech)
+      return warn(
+        "Speech recognition unavailable here. Use Chrome with microphone access.",
+      );
+    if (
+      !confirm(
+        "Start dictation? Your browser may send audio to its speech service. Review the transcript before sending.",
+      )
+    )
+      return;
+    try {
+      const recognizer = new Speech();
+      voice.current = recognizer;
+      recognizer.lang = navigator.language || "en-IN";
+      recognizer.onresult = (e) =>
+        setQ((q) =>
+          (q + " " + e.results[0][0].transcript).trim().slice(0, 4000),
+        );
+      recognizer.onerror = (e) => {
+        warn("Dictation unavailable: " + e.error);
+        listen(false);
+      };
+      recognizer.onend = () => listen(false);
+      warn("");
+      listen(true);
+      recognizer.start();
+    } catch {
+      listen(false);
+      warn("Could not start the microphone.");
     }
   }
   function download() {
-    const text = turns
+    const data = turns
       .map((t) =>
         [
           "## " + t.question,
           t.provider,
           t.answer,
-          t.error,
-          ...t.refs.map(
+          ...t.sources.map(
             (s, i) =>
-              "[" +
-              (i + 1) +
-              "] " +
-              t.name +
-              " / passage " +
-              s.part +
-              "\n" +
-              s.text,
+              "[" + (i + 1) + "] " + s.name + " p. " + s.page + "\n" + s.text,
           ),
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
+        ].join("\n\n"),
       )
       .join("\n\n");
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
-    a.download = "ai-vie13.md";
+    a.href = URL.createObjectURL(new Blob([data], { type: "text/markdown" }));
+    a.download = "AI-Vie13.md";
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  async function copy(t) {
-    try {
-      await navigator.clipboard.writeText(
-        t.answer || t.refs.map((r) => r.text).join("\n\n"),
-      );
-      setNotice("Copied.");
-    } catch {
-      setNotice("Clipboard blocked. Select the text to copy it.");
-    }
-  }
   return (
-    <main>
-      <header>
-        <b>
-          <Waves /> AI-Vie13
-        </b>
-        <span className="spacer" />
+    <div className="layout">
+      {drawer && (
         <button
-          title="Check server again"
-          onClick={() => setRefresh(refresh + 1)}
-        >
-          <RotateCcw {...iconProps} />
-          <span className="desktop">{status}</span>
-        </button>
-        <button
-          aria-label="Export Markdown"
-          disabled={!turns.length || pending}
-          onClick={download}
-        >
-          <Download {...iconProps} />
-        </button>
-        <button
-          disabled={pending}
-          onClick={() => (turns.length ? setReset(true) : start())}
-        >
-          <Plus {...iconProps} />
+          aria-label="Close panel"
+          className="shade"
+          onClick={() => show(false)}
+        />
+      )}
+      <aside className={drawer ? "open" : ""}>
+        <div className="tools">
+          <Brand />
+          <span className="spacer" />
+          <button className="mobile" onClick={() => show(false)}>
+            <X />
+          </button>
+        </div>
+        <button className="primary" disabled={locked} onClick={() => reset()}>
+          <Plus />
           New chat
         </button>
-      </header>
-      <div className="feed">
-        <div className="column">
-          {reset && (
-            <div className="confirm">
-              Clear this chat? <button onClick={start}>Clear</button>
-              <button onClick={() => setReset(false)}>Cancel</button>
+        <div className="library">
+          <small>DOCUMENTS</small>
+          <input
+            hidden
+            type="file"
+            accept=".pdf,.txt,.md"
+            ref={upload}
+            onChange={(e) => {
+              attach(e.target.files[0]);
+              e.target.value = "";
+            }}
+          />
+          <button
+            disabled={locked}
+            className="add"
+            onClick={() => upload.current.click()}
+          >
+            <Upload />
+            Upload file
+          </button>
+          <p>PDF, TXT or Markdown · 8 MB max</p>
+          {home.docs.map((d) => (
+            <div
+              className={"item " + (d.id === doc ? "active" : "")}
+              key={d.id}
+            >
+              <button
+                title={d.name}
+                disabled={locked}
+                onClick={() => reset(d.id)}
+              >
+                <FileText />
+                <span>{d.name}</span>
+              </button>
+              <button
+                aria-label={"Delete " + d.name}
+                disabled={locked}
+                onClick={() => remove("docs", d.id)}
+              >
+                <Trash2 />
+              </button>
             </div>
-          )}
-          {!turns.length && (
-            <section>
-              <span className="mark">
-                <Waves size={36} />
-              </span>
-              <h1>
-                {provider === LOCAL
-                  ? "Explore your notes."
-                  : "What are you working on?"}
-              </h1>
-              <p>
-                {provider === LOCAL
-                  ? "Find passages in a document without sending it to a server."
-                  : doc
-                    ? "Ask a question using the attached notes, or remove them for general chat."
-                    : "Ask a question or attach notes to ground your answer."}
-              </p>
-              {doc === sample ? (
-                <div className="cards">
-                  {prompts.map((p) => (
-                    <button key={p} onClick={() => setQuestion(p)}>
-                      {p}
-                      <ArrowUpRight {...iconProps} />
+          ))}
+          <small>RECENT CHATS</small>
+          {!home.chats.length && <p>Saved chats will appear here.</p>}
+          {home.chats.map((t) => (
+            <div
+              className={"item " + (t.id === chat ? "active" : "")}
+              key={t.id}
+            >
+              <button
+                title={t.title}
+                disabled={locked}
+                onClick={() => open(t.id)}
+              >
+                <MessageCircle />
+                <span>{t.title}</span>
+              </button>
+              <button
+                aria-label={"Delete chat " + t.title}
+                disabled={locked}
+                onClick={() => remove("chats", t.id)}
+              >
+                <Trash2 />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="item">
+          <span>{home.email}</span>
+          <button
+            aria-label="Sign out"
+            disabled={locked}
+            onClick={() =>
+              run("Signing out", async () => {
+                await api("logout", {});
+                setHome(null);
+              })
+            }
+          >
+            <LogOut />
+          </button>
+        </div>
+      </aside>
+      <main>
+        <header>
+          <button
+            className="mobile"
+            aria-label="Library"
+            onClick={() => show(true)}
+          >
+            <Menu />
+          </button>
+          <span className="topic">{selected?.name || "General chat"}</span>
+          <span className="spacer" />
+          <button
+            aria-label="Export Markdown"
+            onClick={download}
+            disabled={!turns.length || locked}
+          >
+            <Download />
+          </button>
+        </header>
+        <div className="feed">
+          <div className="column">
+            {!turns.length && (
+              <section>
+                <span className="mark">
+                  <BookOpen size={32} />
+                </span>
+                <h1>
+                  {selected
+                    ? "Ask about this document."
+                    : "What are you exploring?"}
+                </h1>
+                <p>
+                  {selected
+                    ? selected.pages +
+                      " page(s) indexed · Answers include ranked excerpts."
+                    : "Start a conversation or search a document with a local AI model."}
+                </p>
+                {!selected ? (
+                  <div className="choices">
+                    <button
+                      disabled={locked}
+                      onClick={() => upload.current.click()}
+                    >
+                      <Upload />
+                      Upload document
                     </button>
-                  ))}
-                </div>
-              ) : (
-                !doc && (
-                  <button onClick={() => setDoc(sample)}>
-                    <BookOpen {...iconProps} />
-                    Load ShiftLab example
+                    <button
+                      disabled={locked}
+                      onClick={() =>
+                        attach(new File([sample.text], [sample.name]))
+                      }
+                    >
+                      Try ShiftLab notes
+                    </button>
+                  </div>
+                ) : (
+                  <button onClick={() => setQ("What are the main findings?")}>
+                    What are the main findings?
                   </button>
-                )
-              )}
-            </section>
-          )}
-          {turns.map((t, i) => (
-            <article key={i}>
-              <div className="question">{t.question}</div>
-              <h3>
-                <Waves size={20} />
-                {t.provider}
-              </h3>
-              {t.answer && (
+                )}
+              </section>
+            )}
+            {turns.map((t, i) => (
+              <article key={i}>
+                <div className="question">{t.question}</div>
+                <h3>
+                  <Waves />
+                  {t.provider}
+                </h3>
                 <Markdown
                   remarkPlugins={[gfm]}
                   skipHtml
@@ -279,141 +518,122 @@ export default function App() {
                 >
                   {t.answer}
                 </Markdown>
-              )}
-              {pending && i === turns.length - 1 && !t.answer && (
-                <p role="status">Waiting for response…</p>
-              )}
-              {t.error && <div role="alert">{t.error}</div>}
-              {t.refs.length > 0 && (
-                <details open={t.provider === LOCAL}>
-                  <summary>
-                    {t.refs.length} matching passages · {t.name}
-                  </summary>
-                  {t.refs.map((r, j) => (
-                    <blockquote key={r.part}>
-                      <small>
-                        [{j + 1}] PASSAGE {r.part}
-                      </small>
-                      {r.text}
-                    </blockquote>
-                  ))}
-                </details>
-              )}
-              <div className="actions">
-                <button disabled={pending} onClick={() => copy(t)}>
-                  <Copy {...iconProps} />
-                  Copy
-                </button>
-                {i === turns.length - 1 && t.provider !== LOCAL && (
-                  <button
-                    disabled={pending}
-                    onClick={() => send(t.question, turns.slice(0, -1))}
-                  >
-                    <RotateCcw {...iconProps} />
-                    Retry
-                  </button>
+                {!t.answer && !t.error && <p>Reading…</p>}
+                {t.sources.length > 0 && (
+                  <details open>
+                    <summary>Sources · {t.sources.length}</summary>
+                    {t.sources.map((s, j) => (
+                      <blockquote key={j}>
+                        <small>
+                          [{j + 1}] {s.name} · PAGE {s.page}
+                        </small>
+                        {s.text}
+                      </blockquote>
+                    ))}
+                  </details>
                 )}
-              </div>
-            </article>
-          ))}
-          <div ref={end} />
-        </div>
-      </div>
-      <footer className="column">
-        {notice && <div role="status">{notice}</div>}
-        <div className="composer">
-          {doc && (
-            <button
-              className="file"
-              disabled={pending}
-              aria-label={"Remove " + doc.name}
-              onClick={() => {
-                setDoc(null);
-                setNotice("");
-              }}
-            >
-              <FileText {...iconProps} />
-              <span>{doc.name}</span>
-              <X size={14} />
-            </button>
-          )}
-          <textarea
-            aria-label="Question"
-            maxLength={6000}
-            rows="2"
-            placeholder={
-              provider === LOCAL ? "Search for a topic…" : "Ask AI-Vie13…"
-            }
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={(e) => {
-              if (
-                e.key === "Enter" &&
-                !e.shiftKey &&
-                !e.nativeEvent.isComposing
-              ) {
-                e.preventDefault();
-                send(question);
-              }
-            }}
-          />
-          <div className="tools">
-            <input
-              type="file"
-              hidden
-              ref={file}
-              accept=".txt,.md"
-              onChange={attach}
-            />
-            <button
-              disabled={pending}
-              aria-label="Attach text or Markdown"
-              title="Attach .txt or .md up to 500 KB"
-              onClick={() => file.current.click()}
-            >
-              <Paperclip {...iconProps} />
-            </button>
-            <select
-              disabled={pending}
-              aria-label="Provider"
-              value={provider}
-              onChange={(e) => {
-                setProvider(e.target.value);
-                setNotice("");
-              }}
-            >
-              {[LOCAL, ...providers].map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-            <span className="spacer" />
-            {pending ? (
-              <button
-                className="send"
-                aria-label="Stop"
-                onClick={() => controller.current.abort()}
-              >
-                <Square size={15} />
-              </button>
-            ) : (
-              <button
-                aria-label="Send"
-                className="send"
-                disabled={!question.trim()}
-                onClick={() => send(question)}
-              >
-                <ArrowUp size={21} />
-              </button>
-            )}
+                {t.error && <div role="alert">{t.error}</div>}
+                <div className="actions">
+                  <button
+                    disabled={locked}
+                    onClick={() =>
+                      navigator.clipboard.writeText(t.answer).then(
+                        () => warn("Copied."),
+                        () => warn("Copy blocked."),
+                      )
+                    }
+                  >
+                    <Copy />
+                    Copy
+                  </button>
+                  {i === turns.length - 1 && (
+                    <button disabled={locked} onClick={() => send(t.question)}>
+                      <RotateCcw />
+                      {t.error ? "Retry" : "Ask again"}
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+            <div ref={end} />
           </div>
         </div>
-        <p>
-          {provider === LOCAL
-            ? "Keyword search only · Files stay in this tab · TXT or Markdown up to 500 KB"
-            : provider +
-              " receives your prompt, matching excerpts and up to five prior exchanges with this provider."}
-        </p>
-      </footer>
-    </main>
+        <footer className="column">
+          <div role="status">{listening ? "Listening…" : busy || notice}</div>
+          <div className="composer">
+            <textarea
+              maxLength="4000"
+              rows="2"
+              aria-label="Question"
+              placeholder={doc ? "Ask about the document…" : "Ask AI-Vie13…"}
+              value={question}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.shiftKey &&
+                  !e.nativeEvent.isComposing
+                ) {
+                  e.preventDefault();
+                  send(question);
+                }
+              }}
+            />
+            <div className="tools">
+              <select
+                disabled={locked}
+                aria-label="Model"
+                value={mode}
+                onChange={(e) => setMode(e.target.value)}
+              >
+                {[...home.providers, "Search"].map((p) => (
+                  <option key={p} value={p}>
+                    {p === "Gemma"
+                      ? "Gemma · Local"
+                      : p === "Search"
+                        ? "Vector search"
+                        : p}
+                  </option>
+                ))}
+              </select>
+              <span className="spacer" />
+              <button
+                aria-label={listening ? "Stop dictation" : "Voice input"}
+                disabled={!!busy}
+                onClick={dictate}
+              >
+                {listening ? <Square /> : <Mic />}
+              </button>
+              {busy === "Generating…" ? (
+                <button
+                  className="send"
+                  aria-label="Stop"
+                  onClick={() => abort.current?.abort()}
+                >
+                  <Square />
+                </button>
+              ) : (
+                <button
+                  aria-label="Send"
+                  className="send"
+                  disabled={!question.trim() || locked}
+                  onClick={() => send(question)}
+                >
+                  <ArrowUp />
+                </button>
+              )}
+            </div>
+          </div>
+          <p>
+            {mode === "Search"
+              ? "Cosine similarity · No answer generation"
+              : mode === "Gemma"
+                ? "Local AI · Verify answers against the source text."
+                : mode +
+                  " receives the question, selected excerpts and recent messages for this provider."}
+          </p>
+        </footer>
+      </main>
+    </div>
   );
 }

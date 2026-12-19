@@ -8,7 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "start": "tsc && node dist/index.js",
+    "start": "tsc && node dist/workspace.js",
     "dev": "nodemon --exec \"npm run start\" --ext ts --watch src",
     "build": "tsc"
   },
@@ -17,12 +17,17 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "@types/pg": "^8.23.1",
     "axios": "^1.18.0",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^4.22.2",
+    "express-rate-limit": "^8.7.6",
     "multer": "^2.2.0",
     "openai": "^6.44.0",
+    "pdfjs-dist": "^4.10.38",
+    "pg": "^8.23.1",
     "stream-chat": "^8.60.0"
   },
   "devDependencies": {

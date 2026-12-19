@@ -1,35 +1,42 @@
-# AI-Vie13 | Research chat
+# AI-Vie13 Advanced
 
-A React and Express workspace for local document search and optional streamed AI answers. The example uses notes from ShiftLab Advanced.
+A local research workspace built with React, TypeScript, Express, PostgreSQL 16, pgvector, PDF.js, Transformers.js and Ollama. Create an account, upload a text-based PDF and inspect page-numbered evidence alongside streamed answers. The Vector search option retrieves excerpts without generation.
 
-## Run locally
+## Start on macOS
 
-Use Node 22.13+ and npm. From the project root run
-
-```sh
-npm ci --prefix frontend
-npm ci --prefix backEnd
-npm run dev
-```
-
-Open the URL printed by Vite. Local search works independently of the backend. Attach a UTF-8 .txt or .md file up to 500 KB, or select a suggested question and press Enter. Expand each result to check the source passage. Shift+Enter inserts a newline. Export Markdown to keep a copy before closing the tab.
-
-## Optional provider setup
-
-Copy backEnd/.env.example to backEnd/.env and set one or more API keys. Never put provider keys into a VITE_ variable. Override the model name if the default isn't available to your account. Restart the backend and refresh the server indicator. Select the provider explicitly. Remove the example file for unrestricted chat. For separate hosting, configure VITE_API_URL on the frontend with the HTTPS backend origin.
-
-Local search uses BM25 keyword ranking (k1 1.2, b 0.75) over paragraph chunks. It returns up to three matching passages and never calls an AI provider. The remote mode sends the question, retrieved text and up to five completed turns from the same provider. Attached files require keyword matches. A provider may cite incorrectly. Check the displayed passages. Use New chat when switching sensitive topics. Removing a file does not erase existing messages. Sessions are in memory.
-
-## Checks
+Install Node.js 22.13+ with npm, Docker Desktop with Compose, and Ollama. Start Docker Desktop. In the extracted directory run
 
 ```sh
-npm test
-npm run lint --prefix frontend
-npm run build --prefix frontend
+ollama pull gemma3:1b
+npm start
 ```
 
-The integration test uses a local simulated provider. No paid API calls are needed. GitHub Actions repeats these checks on push and pull requests.
+If your main Ollama server isn't running, open the Ollama app before the pull. The workspace uses its own loopback Ollama listener on port 11439 and the shared model cache. Visit http://127.0.0.1:5213. The first launch downloads dependencies, the pgvector image and pinned MiniLM weights. The start script creates a private .env for the database. Keep it with the named Docker volume. Ctrl+C stops the app. Use docker compose -p vie13 down to stop the database without deleting its volume.
 
-## Scope
+The database is bound to 127.0.0.1:55439. Use one installation per Mac with these defaults. A fresh extraction alongside an existing installation must use the original private root .env file for the existing database. Never publish that file. Optional Groq, Gemini or OpenAI credentials and model overrides belong in backEnd/.env. The local workflow needs no external API key.
 
-This version targets local development. Before public deployment restrict CORS, enforce authentication and rate limits on server-side provider calls, and review the inherited Stream Chat and upload routes. The research interface does not call those routes. LEGACY_README.md, API_DOCUMENTATION.md and TEST_REPORT.md describe the original project.
+## Try it
+
+1. Register with a demo email and a unique password of at least ten characters. No email verification or recovery is configured.
+2. Choose Try ShiftLab notes or upload a PDF, TXT or Markdown file. The limit is 8 MiB, 80 PDF pages and 350 chunks. Scanned images need OCR elsewhere. The original file bytes are discarded after parsing.
+3. Ask a question. Expand Sources to compare the answer with the retrieved passages. Switch to Vector search for retrieval alone. New chat starts without a document. Selecting a document starts a fresh thread against that file.
+4. Use the microphone in a supported browser, allow access, review the editable transcript and press Send. Dictation may use an external browser speech service. AI-Vie13 does not record or store audio.
+5. Reload or sign out and back in. Saved chats include the excerpts used. Deleting a document removes its index but does not erase excerpts in saved conversations. Delete those chats separately. The download icon exports a Markdown transcript.
+
+## Architecture
+
+- backEnd/src/workspace.ts is the active same-origin server. The original index.ts and Stream Chat routes are retained for compatibility tests only. Legacy documentation predates this edition.
+- Scrypt password hashing, random HttpOnly SameSite=Strict sessions stored as hashes, seven-day expiry, login throttling and account-scoped SQL protect the local workspace. Postgres stores extracted text and chats in plaintext. This is a local demo, not a public multi-tenant deployment.
+- backEnd/src/retrieval.ts extracts pages, chunks text at up to 720 characters with 100-character overlap, and computes normalized 384-dimensional embeddings using quantized Xenova/all-MiniLM-L6-v2. Exact cosine distance in pgvector selects up to eight candidate chunks from one authorized document. Sentence reranking combines embedding similarity with a keyword overlap bonus. Up to three excerpts are shown. English text works best.
+- Gemma 3 1B generates answers locally. A remote provider receives the selected excerpts, prompt and up to four previous exchanges with that provider in the same chat. The browser streams updates over SSE. Successful turns are committed atomically. Generated claims and citations can be wrong. Similar passages can be irrelevant.
+- The browser uses the Web Speech API. Voice recognition depends on device support, connectivity and permission.
+
+## Verification
+
+Run npm test for the unit and simulated provider checks. Run npm run lint --prefix frontend for lint. With the app running, run the following test using the original ShiftLab Advanced four-page report.
+
+```sh
+node tests/workspace.mjs /path/to/ShiftLab.pdf
+```
+
+It registers two disposable accounts, indexes the PDF, checks isolation, retrieves a passage, checks the local model's answer, signs out and back in, verifies persistence and deletes the test document and chat. Test accounts remain. Model responses may vary. The CI workflow covers builds and simulated checks only.
