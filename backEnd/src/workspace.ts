@@ -17,13 +17,25 @@ import OpenAI from "openai";
 import { Issue, embed, extract, retrieve } from "./retrieval";
 const root = path.resolve(__dirname, "../..");
 dotenv.config({ path: [root + "/.env", root + "/backEnd/.env"], quiet: true });
-const db = new Pool({
-  host: "127.0.0.1",
-  port: 55439,
-  user: "vie",
-  database: "vie",
-  password: process.env.PGPASSWORD,
-});
+const publicOrigin =
+  process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_ORIGIN;
+const hosted = !!publicOrigin;
+if (hosted && !process.env.DATABASE_URL) throw Error("Missing DATABASE_URL");
+const db = new Pool(
+  hosted
+    ? {
+        connectionString: process.env.DATABASE_URL,
+        max: 5,
+        connectionTimeoutMillis: 20000,
+      }
+    : {
+        host: "127.0.0.1",
+        port: 55439,
+        user: "vie",
+        database: "vie",
+        password: process.env.PGPASSWORD,
+      },
+);
 const app = express();
 const port = Number(process.env.PORT || 5213);
 const hash = promisify(scrypt);
@@ -31,7 +43,7 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const providers = [
   {
     id: "Gemma",
-    key: "ollama",
+    key: hosted ? undefined : "ollama",
     model: process.env.OLLAMA_MODEL || "gemma3:1b",
     baseURL: "http://127.0.0.1:11439/v1",
   },
@@ -43,29 +55,37 @@ const providers = [
   },
   {
     id: "Gemini",
-    key: process.env.GEMINI_API_KEY,
+    key: hosted ? undefined : process.env.GEMINI_API_KEY,
     model: process.env.GEMINI_MODEL || "gemini-2.0-flash",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
   },
   {
     id: "OpenAI",
-    key: process.env.OPENAI_API_KEY,
+    key: hosted ? undefined : process.env.OPENAI_API_KEY,
     model: process.env.OPENAI_MODEL || "gpt-4o",
     baseURL: "https://api.openai.com/v1",
   },
 ].filter((p) => p.key);
 app.disable("x-powered-by");
+if (hosted) app.set("trust proxy", 1);
+app.get("/health", (_, res) =>
+  res.json({ ready: true, provider: providers[0]?.id || "Search" }),
+);
 app.use((req, res, next) => {
   res.setHeader(
     "Content-Security-Policy",
     "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
   );
   if (
+    !hosted &&
     req.headers.host !== "127.0.0.1:" + port &&
     req.headers.host !== "localhost:" + port
   )
     return res.sendStatus(403);
-  if (req.headers.origin && req.headers.origin !== "http://" + req.headers.host)
+  if (
+    req.headers.origin &&
+    req.headers.origin !== (publicOrigin || "http://" + req.headers.host)
+  )
     return res.sendStatus(403);
   next();
 });
@@ -83,22 +103,30 @@ const wrap =
   };
 const token = (req: Request) =>
   sha(req.headers.cookie?.match(/(?:^|; )vie13=([0-9a-f]{64})/)?.[1] || "");
-const cookie = { httpOnly: true, sameSite: "strict" as const, path: "/" };
+const cookie = {
+  secure: hosted,
+  httpOnly: true,
+  sameSite: "strict" as const,
+  path: "/",
+};
 const valid = (v: unknown) =>
   typeof v === "string" &&
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v);
 app.post(
-  ["/api/register", "/api/login"],
+  ["/api/register", "/api/login", "/api/guest"],
   rateLimit({
     windowMs: 60000,
     limit: 20,
     message: { error: "Wait a minute before trying again." },
   }),
   wrap(async (req, res) => {
-    const email = String(req.body.email || "")
-        .trim()
-        .toLowerCase(),
-      pw = req.body.password;
+    const guest = req.path === "/api/guest";
+    const email = guest
+        ? randomUUID() + "@guest.invalid"
+        : String(req.body?.email || "")
+            .trim()
+            .toLowerCase(),
+      pw = guest ? randomUUID() : req.body?.password;
     if (
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       email.length > 254 ||
@@ -112,12 +140,14 @@ app.post(
     ).rows[0];
     const id = existing?.id || randomUUID();
     const digest = (await hash(pw, id, 64)) as Buffer;
-    if (req.path === "/api/register") {
+    if (guest || req.path === "/api/register") {
+      if (guest)
+        await db.query("DELETE FROM accounts WHERE guest_until<=now()");
       if (
         !(
           await db.query(
-            "INSERT INTO accounts VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
-            [id, email, digest.toString("hex")],
+            "INSERT INTO accounts(id,email,digest,guest_until) VALUES($1,$2,$3,CASE WHEN $4 THEN now()+interval '24 hours' ELSE NULL END) ON CONFLICT DO NOTHING",
+            [id, email, digest.toString("hex"), guest],
           )
         ).rowCount
       )
@@ -149,7 +179,7 @@ app.post(
 );
 app.use("/api", (req, res, next) => {
   db.query(
-    "SELECT a.id,a.email FROM accounts a JOIN sessions s ON s.owner=a.id WHERE s.token=$1 AND s.expires>now()",
+    "SELECT a.id,a.email,a.guest_until FROM accounts a JOIN sessions s ON s.owner=a.id WHERE s.token=$1 AND s.expires>now() AND (a.guest_until IS NULL OR a.guest_until>now())",
     [token(req)],
   )
     .then(({ rows }) => {
@@ -173,12 +203,28 @@ app.get(
       [id],
     );
     res.json({
-      email,
+      email: res.locals.user.guest_until ? "Guest · 24 hours" : email,
       docs: docs.rows,
       chats: chats.rows,
       providers: providers.map((p) => p.id),
     });
   }),
+);
+let active = 0;
+app.post(
+  ["/api/docs", "/api/ask"],
+  rateLimit({
+    windowMs: 60000,
+    limit: 12,
+    message: { error: "Demo limit reached. Try in a minute." },
+  }),
+  (req, res, next) => {
+    if (hosted && active >= 2)
+      return res.status(429).json({ error: "Server busy. Retry shortly." });
+    active++;
+    res.once("close", () => active--);
+    next();
+  },
 );
 app.post(
   "/api/docs",
@@ -188,12 +234,21 @@ app.post(
   }).single("file"),
   wrap(async (req, res) => {
     if (!req.file) throw new Issue("Choose a file.");
+    if (
+      hosted &&
+      Number(
+        (
+          await db.query("SELECT count(*) AS n FROM documents WHERE owner=$1", [
+            res.locals.user.id,
+          ])
+        ).rows[0].n,
+      ) >= 5
+    )
+      throw new Issue("Demo limit is five files. Delete an older file first.");
     const { pages, chunks } = await extract(req.file);
     const vectors: number[][] = [];
-    for (let i = 0; i < chunks.length; i += 12)
-      vectors.push(
-        ...(await embed(chunks.slice(i, i + 12).map((c) => c.body))),
-      );
+    for (let i = 0; i < chunks.length; i += 4)
+      vectors.push(...(await embed(chunks.slice(i, i + 4).map((c) => c.body))));
     const id = randomUUID(),
       owner = res.locals.user.id;
     const client = await db.connect();
@@ -389,13 +444,16 @@ app.post(
 );
 app.use(((err, req, res, next) => {
   if (res.destroyed) return;
+  console.error("Request failed", err.name, err.status || err.code || "");
   const error =
     err instanceof Issue
       ? err.message
       : err instanceof multer.MulterError
         ? "File too large or unsupported."
         : res.headersSent
-          ? "Response interrupted. Check the model service or use Search."
+          ? err.status === 429
+            ? "Generation limit reached. Use vector search or retry later."
+            : "Response interrupted. Try vector search."
           : "Could not complete the request. Check your file and local services.";
   if (res.headersSent)
     return res.end("data: " + JSON.stringify({ error }) + "\n\n");
@@ -412,7 +470,7 @@ app.use(((err, req, res, next) => {
 db.on("error", () => console.error("Database connection interrupted"));
 db.query(fs.readFileSync(root + "/backEnd/schema.sql", "utf8"))
   .then(() => {
-    app.listen(port, "127.0.0.1", () =>
+    app.listen(port, hosted ? "0.0.0.0" : "127.0.0.1", () =>
       console.log("AI-Vie13 http://127.0.0.1:" + port),
     );
   })

@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: ai-vie13-advanced
+    runtime: node
+    region: oregon
+    plan: free
+    branch: advanced/rag
+    buildCommand: npm ci --prefix backEnd --include=dev && npm ci --prefix frontend --include=dev && sh models.sh && npm run build --prefix backEnd && npm run build --prefix frontend
+    startCommand: node backEnd/dist/workspace.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.16.0
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b

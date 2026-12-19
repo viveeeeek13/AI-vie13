@@ -14,6 +14,11 @@ async function createEncoder() {
   env.localModelPath = path.resolve(__dirname, "../models") + "/";
   return pipeline("feature-extraction", "Xenova/all-MiniLM-L6-v2", {
     dtype: "q8",
+    session_options: {
+      intraOpNumThreads: 1,
+      interOpNumThreads: 1,
+      enableCpuMemArena: false,
+    },
   });
 }
 export async function embed(text: string[]) {
@@ -109,9 +114,9 @@ export async function retrieve(
   if (!spans.length) return rows.slice(0, 3);
   const candidates = spans.slice(0, 64);
   const vectors: number[][] = [];
-  for (let i = 0; i < candidates.length; i += 12)
+  for (let i = 0; i < candidates.length; i += 4)
     vectors.push(
-      ...(await embed(candidates.slice(i, i + 12).map((s) => s.text))),
+      ...(await embed(candidates.slice(i, i + 4).map((s) => s.text))),
     );
   const keywords = new Set(query.toLowerCase().match(/[a-z0-9]{4,}/g) || []);
   const ranked = candidates

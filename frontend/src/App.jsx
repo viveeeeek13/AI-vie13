@@ -79,12 +79,33 @@ function Gate({ onLogin }) {
           </p>
         </div>
         <span>
-          Local Gemma 3 &nbsp; / &nbsp; MiniLM &nbsp; / &nbsp; pgvector
+          AI-Vie13 Advanced &nbsp; / &nbsp; MiniLM &nbsp; / &nbsp; pgvector
         </span>
       </div>
       <form onSubmit={login}>
         <h2>{register ? "Create your workspace" : "Welcome back"}</h2>
-        <p>Your documents and conversations are saved on this computer.</p>
+        <p>
+          Use sample documents only. Chats and extracted text are stored on the
+          server. AI answers send excerpts to the selected provider.
+        </p>
+        <button
+          className="primary"
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            wait(true);
+            try {
+              await api("guest", {});
+              onLogin(await api("home"));
+            } catch (e) {
+              warn(e.message);
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          Try as guest · 24 hours <ChevronRight />
+        </button>
         <label>
           Email
           <input
@@ -134,7 +155,8 @@ export default function App() {
       .then(setHome)
       .catch((e) => {
         if (e.message === "Sign in to continue.") setHome(null);
-        else setFail("Could not connect. Restart the workspace and refresh.");
+        else
+          setFail("The service may be waking up. Please refresh in a moment.");
       });
   }, []);
   if (home === undefined)
@@ -150,7 +172,7 @@ function Workspace({ home, setHome }) {
     [chat, setChat] = useState(""),
     [turns, setTurns] = useState([]),
     [question, setQ] = useState(""),
-    [mode, setMode] = useState("Gemma");
+    [mode, setMode] = useState(home.providers[0] || "Search");
   const [busy, setBusy] = useState(""),
     [notice, warn] = useState(""),
     [drawer, show] = useState(false),
@@ -213,7 +235,7 @@ function Workspace({ home, setHome }) {
       setMode(
         home.providers.includes(last.provider) || last.provider === "Search"
           ? last.provider
-          : "Gemma",
+          : home.providers[0] || "Search",
       );
     });
   }
@@ -477,7 +499,7 @@ function Workspace({ home, setHome }) {
                   {selected
                     ? selected.pages +
                       " page(s) indexed · Answers include ranked excerpts."
-                    : "Start a conversation or search a document with a local AI model."}
+                    : "Start a conversation or search a document with AI."}
                 </p>
                 {!selected ? (
                   <div className="choices">

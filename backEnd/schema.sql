@@ -27,3 +27,4 @@ CREATE TABLE IF NOT EXISTS turns (
  created timestamptz DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS timeline ON turns(chat,id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS guest_until timestamptz;
